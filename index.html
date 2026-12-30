@@ -91,7 +91,7 @@ AFRAME.registerComponent('game', {
     for (const k in BLOOD) { splats[k] = loader.load('data:image/webp;base64,' + BLOOD[k]); splats[k].colorSpace = T.SRGBColorSpace; splats[k].anisotropy = 4; }
     const stain = (x,y,z,ry,rx,size,color) => {
       const kind = color === '#4a3a22' ? 'grime' : rx ? 'pool' : 'spray';
-      const m = new T.Mesh(new T.PlaneGeometry(size*1.2,size*1.2), new T.MeshStandardMaterial({map:splats[kind], transparent:true,
+      const m = new T.Mesh(new T.PlaneGeometry(size*(kind === 'grime' ? 1.2 : .72), size*(kind === 'grime' ? 1.2 : .72)), new T.MeshStandardMaterial({map:splats[kind], transparent:true,
         roughness:kind === 'grime' ? 1 : kind === 'pool' ? .08 : .3, metalness:kind === 'pool' ? .15 : 0, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2}));
       m.position.set(x,y,z); m.rotation.set(rx,ry,0,'YXZ'); m.receiveShadow = true; w.add(m);
     };
@@ -628,6 +628,21 @@ AFRAME.registerComponent('game', {
     this.buttons.forEach(b => b.scale.setScalar(hovered.has(b) ? 1.08 : 1));
   },
 
+  hum() {
+    const a = this.audio;
+    if (!a) return;
+    if (!this.humGain) {
+      const g = this.humGain = a.createGain(), lp = a.createBiquadFilter(); g.gain.value = 0; lp.frequency.value = 320;
+      lp.connect(g).connect(a.destination);
+      this.humTones = [[55,'sawtooth',.8],[55.7,'sawtooth',.8],[110,'sine',.7],[165,'sine',.3]].map(([f,type,vol]) => {
+        const o = a.createOscillator(), v = a.createGain(); o.type = type; o.frequency.value = f; v.gain.value = vol; o.connect(v).connect(lp); o.start(); return {o,f}; });
+    }
+    const held = this.hands.filter(h => h.held), on = held.length || this.hands.some(h => h.crushing > 0);
+    const heavy = held.some(h => h.held.kind === 'dummy');
+    this.humGain.gain.setTargetAtTime(on ? (heavy ? .16 : .11) : 0, a.currentTime, on ? .25 : .12);
+    this.humTones.forEach(t => t.o.frequency.setTargetAtTime(t.f*(heavy ? .82 : 1), a.currentTime, .2));
+  },
+
   strain(h, power, dt) {
     h.g.position.set((Math.random()-.5)*.006*power, (Math.random()-.5)*.006*power, 0);
     if ((h.buzz = (h.buzz || 0) - dt) > 0) return;
@@ -794,7 +809,7 @@ AFRAME.registerComponent('game', {
   grab(h) {
     const t = this.aim(h);
     if (!t || t.kind === 'bulb') return;
-    h.held = t; t.held = true; t.thrown = false; t.down = 0; t.enemy = false;
+    h.held = t; h.heldFor = 0; t.held = true; t.thrown = false; t.down = 0; t.enemy = false;
     h.dist = Math.max(.6, t.p.distanceTo(this.ray(h).o));
     h.reach = this.reachOf(h);
     this.beep(330);
@@ -810,7 +825,7 @@ AFRAME.registerComponent('game', {
     if (!t) return;
     h.held = null; t.held = false; t.thrown = true;
     const best = h.hist.reduce((a,b) => b.length() > a.length() ? b : a, V());
-    t.v.copy(best).applyQuaternion(this.rig.quaternion).multiplyScalar(3).clampLength(0,18);
+    t.v.copy(best).applyQuaternion(this.rig.quaternion).multiplyScalar({dummy:2, hammer:2.6}[t.kind] || 3).clampLength(0, t.kind === 'dummy' ? 11 : 18);
     const speed = t.v.length();
     if (speed < 4) return;
     this.grunt();
@@ -829,7 +844,7 @@ AFRAME.registerComponent('game', {
   push(h) {
     const t = this.aim(h);
     if (!t) return;
-    t.v.copy(this.ray(h).d).multiplyScalar(11); t.v.y += 4; t.thrown = true; t.down = 3;
+    t.v.copy(this.ray(h).d).multiplyScalar(t.kind === 'dummy' ? 7.5 : 11); t.v.y += t.kind === 'dummy' ? 3 : 4; t.thrown = true; t.down = 3;
     this.grunt(); this.beep(120,.35);
     if (this.step === 4 && t.kind === 'dummy' && !t.counted) {
       t.counted = true;
@@ -892,15 +907,21 @@ AFRAME.registerComponent('game', {
       if (h.trig && h.lastQ) { const turn = q.clone().multiply(h.lastQ.clone().invert()); h.held.g.quaternion.premultiply(turn).premultiply(turn); }
       h.lastQ = q;
       const {o,d} = this.ray(h);
-      const goal = o.addScaledVector(d, T.MathUtils.clamp(h.dist + (this.reachOf(h)-h.reach)*4, .6, 10));
+      const goal = o.addScaledVector(d, T.MathUtils.clamp(h.dist + (this.reachOf(h)-h.reach)*(h.held.kind === 'dummy' ? 2.5 : 4), .6, 10));
       goal.set(T.MathUtils.clamp(goal.x,-4.8,4.8), T.MathUtils.clamp(goal.y,h.held.half,3.2), T.MathUtils.clamp(goal.z,-6.8,4.8));
-      const next = h.held.p.clone().lerp(goal, 1-Math.exp(-11*dt));
+      h.heldFor += dt;
+      const heft = {dummy:3, hammer:7}[h.held.kind] || 11;
+      // heavy things start slowly, then give way, and hang a little below where you point
+      const effort = h.held.kind === 'dummy' ? Math.min(1, .2 + h.heldFor/1.4) : 1;
+      if (h.held.kind === 'dummy') goal.y = Math.max(h.held.half, goal.y - .3);
+      const next = h.held.p.clone().lerp(goal, 1-Math.exp(-heft*effort*dt));
       h.held.v.subVectors(next, h.held.p).divideScalar(dt);
       h.held.p.copy(next);
       const shake = h.held.kind === 'dummy' ? .025 : .012;
       h.held.p.x += (Math.random()-.5)*shake; h.held.p.y += (Math.random()-.5)*shake;
       if (this.step === 1 && next.y > head.y+.2) this.pass("Good, 7.");
     }
+    this.hum();
     this.ring.visible = !!marked;
     if (marked) { this.ring.position.copy(marked.p); this.ring.lookAt(head); this.ring.rotateZ(time/400); }
 
