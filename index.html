@@ -2254,11 +2254,13 @@ AFRAME.registerComponent('game', {
     this.shadow(R, 0, .08, .8, .8, 0);
     // her legs, sitting
     const limb = (a, b, r1, r2, c) => this.span(mesh(tube(r2, r1, 1), c, R), a, b);
+    const before = R.children.length;
     for (const s of [-1,1]) {
       limb(V(s*.1,.53,.1), V(s*.17,.53,-.3), .085, .058, '#9fb8b5'); mesh(ball(.056), '#b07c62', R, s*.17, .525, -.3);
       limb(V(s*.17,.52,-.3), V(s*.19,.09,-.66), .05, .035, '#b07c62');
       mesh(pill(.046,.12), '#d8d6cc', R, s*.19, .055, -.71).rotation.x = H;
     }
+    this.seatedLegs = R.children.slice(before);
     // table in the corner, with a drawer unit beside it
     const top = .76;
     mesh(this.soft(1.1,.05,.7,.012), '#6b4a32', R, 1.6, top-.025, -1.85);
@@ -2511,9 +2513,10 @@ AFRAME.registerComponent('game', {
   // the knife stays in her hand; touch the blade to a rope and saw, or hold the trigger
   holdKnife(head, dt, wrists, now) {
     const a = this.vent, h = this.hands[a.holder], g = a.knife.g, blade = g.userData.blade;
-    g.position.copy(h.g.localToWorld(V(0,-.014,-.055))); h.g.getWorldQuaternion(g.quaternion); g.rotateX(.18);
+    g.position.copy(h.g.localToWorld(V(-.033*h.side, -.008, -.019))); h.g.getWorldQuaternion(g.quaternion);
+    g.quaternion.multiply(new T.Quaternion().setFromUnitVectors(V(0,0,-1), V(0,.9,-.44).normalize()));
     blade.rotation.y += (0 - blade.rotation.y)*Math.min(1, dt*14);
-    const tip = g.localToWorld(V(0,0,-.11)), mid = g.localToWorld(V(0,0,-.07));
+    const tip = g.localToWorld(V(0,0,-.14)), mid = g.localToWorld(V(0,0,-.085));
     const moving = a.lastTip ? Math.min(1, tip.distanceTo(a.lastTip)/Math.max(dt,.001)/.2) : 0; a.lastTip = tip.clone();
     const touching = (spot, r) => tip.distanceTo(spot) < r || mid.distanceTo(spot) < r;
     const saw = (spot) => {
@@ -2539,7 +2542,7 @@ AFRAME.registerComponent('game', {
       a.ring.visible = !!ring; if (ring) { a.ring.position.copy(ring); a.ring.lookAt(head); }
       if (a.legs.every(l => l.done)) {
         a.phase = 'stand'; a.t = 0; a.ring.visible = false; this.dark = 1; this.seated = false;
-        this.stand(200, -.55, 0); this.needLevel = .2;
+        this.stand(200, -.55, 0);
         g.visible = false; this.ventLegs();
         this.later(.8, () => { a.phase = 'free'; this.say('Look around for the objective.\nFind a way to get out.', 'hint'); });
       }
@@ -2548,7 +2551,7 @@ AFRAME.registerComponent('game', {
 
   // she is up: the seated legs go away, and the walking ones take over
   ventLegs() {
-    this.ventRoom.children.forEach(o => { if (o.isMesh && o.material && ['9fb8b5','b07c62','d8d6cc'].includes(o.material.color && o.material.color.getHexString())) o.visible = false; });
+    this.seatedLegs.forEach(o => o.visible = false);
   },
 
   endVent() {
