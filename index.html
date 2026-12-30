@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Mind Throw</title>
+<title>Patient 7</title>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 <script>
 const T = AFRAME.THREE, V = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
@@ -40,8 +40,11 @@ AFRAME.registerComponent('game', {
     watch.position.set(.038,0,.12); watch.rotation.y = Math.PI/2; this.hands[1].g.add(watch);
     this.health(100);
     this.skinUp();
-    this.start(1);
-    this.el.addEventListener('enter-vr', () => { this.music(); this.start(1); }, {once:true});
+    let saved = 0;
+    try { saved = parseFloat(localStorage.getItem('mindthrow-height')) || 0; } catch (e) {}
+    this.rig.position.y = T.MathUtils.clamp(saved, -.6, 1.3);
+    this.openMenu('main');
+    this.el.addEventListener('enter-vr', () => { this.music(); this.openMenu('main'); });
   },
 
   health(n) {
@@ -236,7 +239,7 @@ AFRAME.registerComponent('game', {
     });
     ['abuttondown','xbuttondown'].forEach(n => el.addEventListener(n, () => { h.thumb = true; this.push(h); }));
     ['abuttonup','xbuttonup'].forEach(n => el.addEventListener(n, () => h.thumb = false));
-    el.addEventListener('triggerdown', () => h.trig = true);
+    el.addEventListener('triggerdown', () => { h.trig = true; this.click(h); });
     el.addEventListener('triggerup', () => h.trig = false);
     return h;
   },
@@ -549,6 +552,82 @@ AFRAME.registerComponent('game', {
     }
   },
 
+  openMenu(page, note) {
+    if (this.step !== 0) { this.start(0); this.next = null; this.say(''); if (this.voice) this.voice.pause(); }
+    if (!this.menu) {
+      this.menu = new T.Group(); this.world.add(this.menu); this.buttons = [];
+      this.dots = this.hands.map(() => { const d = new T.Mesh(ball(.008), new T.MeshBasicMaterial({color:'#ffffff', transparent:true, depthTest:false}));
+        d.renderOrder = 32; this.world.add(d); return d; });
+    }
+    if (!this.menu.visible || !this.buttons.length) this.place = .6;
+    this.menu.visible = true; this.page = page;
+    this.menu.clear(); this.buttons = [];
+    const plate = (text, w, h, y, x, action) => {
+      const c = document.createElement('canvas'); c.width = Math.round(w*640); c.height = Math.round(h*640); const g = c.getContext('2d');
+      if (action) { g.fillStyle = 'rgba(12,14,16,.88)'; g.fillRect(0,0,c.width,c.height); g.strokeStyle = '#8b98a0'; g.lineWidth = 4; g.strokeRect(2,2,c.width-4,c.height-4); }
+      g.fillStyle = '#ffffff'; g.shadowColor = '#000000'; g.shadowBlur = 8; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = 'bold ' + Math.round(c.height*(action ? .42 : .6)) + 'px sans-serif'; g.fillText(text, c.width/2, c.height/2, c.width-20);
+      const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+      const m = new T.Mesh(new T.PlaneGeometry(w,h), new T.MeshBasicMaterial({map:t, transparent:true, depthTest:false, fog:false}));
+      m.position.set(x,y,0); m.renderOrder = 30; this.menu.add(m);
+      if (action) { m.userData.action = action; this.buttons.push(m); }
+    };
+    const back = new T.Mesh(new T.PlaneGeometry(1.24,.86), new T.MeshBasicMaterial({color:'#05070a', transparent:true, opacity:.82, depthTest:false, fog:false}));
+    back.position.y = .04; back.renderOrder = 29; this.menu.add(back);
+    if (page === 'main') {
+      plate('PATIENT 7', 1.1, .2, .3, 0);
+      plate('PLAY', .6, .16, .06, 0, () => this.beginGame());
+      plate('OPTIONS', .6, .16, -.14, 0, () => this.openMenu('options'));
+    } else {
+      plate('HEIGHT', .9, .16, .36, 0);
+      plate(note || 'Get comfortable, look ahead, then calibrate.', 1.1, .08, .22, 0);
+      plate('CALIBRATE', .6, .15, .06, 0, () => this.setHeight(1.6 - this.el.camera.el.object3D.position.y, 'Height calibrated.'));
+      plate('LOWER', .29, .13, -.11, -.155, () => this.setHeight(this.rig.position.y - .05, 'View lowered.'));
+      plate('HIGHER', .29, .13, -.11, .155, () => this.setHeight(this.rig.position.y + .05, 'View raised.'));
+      plate('BACK', .4, .13, -.28, 0, () => this.openMenu('main'));
+    }
+  },
+
+  setHeight(y, note) {
+    this.rig.position.y = T.MathUtils.clamp(y, -.6, 1.3);
+    try { localStorage.setItem('mindthrow-height', this.rig.position.y); } catch (e) {}
+    this.openMenu('options', note);
+  },
+
+  beginGame() {
+    this.menu.visible = false; this.dots.forEach(d => d.visible = false);
+    this.hands.forEach(h => { h.trig = false; h.over = null; });
+    this.start(1);
+  },
+
+  click(h) {
+    if (!this.menu || !this.menu.visible || !h.over) return;
+    this.beep(520, .08);
+    h.over.userData.action();
+  },
+
+  runMenu(head, look, dt) {
+    if (!this.menu || !this.menu.visible) return;
+    if (this.place > 0) {
+      this.place -= dt;
+      this.menu.position.copy(head).addScaledVector(look, 1.4);
+      this.menu.position.x = T.MathUtils.clamp(this.menu.position.x, -4.3, 4.3);
+      this.menu.position.z = T.MathUtils.clamp(this.menu.position.z, -6.4, 4.4);
+      this.menu.lookAt(head.x, this.menu.position.y, head.z);
+    }
+    this.menu.updateMatrixWorld(true);
+    const hovered = new Set(), caster = this.caster || (this.caster = new T.Raycaster());
+    this.hands.forEach((h,i) => {
+      h.over = null; this.dots[i].visible = false;
+      if (!h.el.getAttribute('raycaster')) return;
+      const {o,d} = this.ray(h); caster.set(o,d);
+      const hit = caster.intersectObjects(this.buttons)[0];
+      if (!hit) return;
+      h.over = hit.object; hovered.add(hit.object); this.dots[i].visible = true; this.dots[i].position.copy(hit.point);
+    });
+    this.buttons.forEach(b => b.scale.setScalar(hovered.has(b) ? 1.08 : 1));
+  },
+
   strain(h, power, dt) {
     h.g.position.set((Math.random()-.5)*.006*power, (Math.random()-.5)*.006*power, 0);
     if ((h.buzz = (h.buzz || 0) - dt) > 0) return;
@@ -764,7 +843,8 @@ AFRAME.registerComponent('game', {
     const cam = this.el.camera, head = cam.getWorldPosition(V());
 
     const look = cam.getWorldDirection(V()).setY(0).normalize();
-    const mx = Math.abs(this.move.x) > .15 ? this.move.x : 0, my = Math.abs(this.move.y) > .15 ? this.move.y : 0;
+    const free = this.step !== 0;
+    const mx = free && Math.abs(this.move.x) > .15 ? this.move.x : 0, my = free && Math.abs(this.move.y) > .15 ? this.move.y : 0;
     this.rig.position.addScaledVector(look, -my*2.5*dt).addScaledVector(V(-look.z,0,look.x), mx*2.5*dt);
     if (Math.abs(this.turn) > .2) {
       const a = -this.turn*1.8*dt;
@@ -775,6 +855,7 @@ AFRAME.registerComponent('game', {
     this.rig.position.z = T.MathUtils.clamp(this.rig.position.z, -5.5, 4.3);
 
     this.fade(head, dt);
+    this.runMenu(head, look, dt);
     this.body(head, look, dt); this.vignette(cam, head, dt);
     let marked = null;
     for (const h of this.hands) {
