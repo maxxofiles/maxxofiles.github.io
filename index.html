@@ -973,8 +973,12 @@ AFRAME.registerComponent('game', {
       this.following = true;
       const goal = Math.max(-22.7, head.z + 1.9);
       let tx = g.position.x, tz = g.position.z;
-      if (g.position.z > -3.1 && (Math.abs(g.position.x-100) > .08 || g.position.z > -2.1) && goal < -3) { tx = 100; tz = -2.1; }
-      else if (goal < g.position.z - .05) {
+      if (!this.manOut) {
+        // first line up with the bedroom door, then step through it
+        if (!this.manLined && Math.hypot(g.position.x-100, g.position.z+1.8) < .15) this.manLined = true;
+        tx = 100; tz = this.manLined ? -3.4 : -1.8;
+        if (g.position.z < -3.2) this.manOut = true;
+      } else if (goal < g.position.z - .05) {
         tz = goal;
         const path = [[-3,0],[-6.2,.75],[-10,-.75],[-13.6,.55],[-17.4,-.8],[-20.8,.75],[-22.7,.85]];
         let ahead = g.position.z - .4, x = .85;
@@ -983,7 +987,7 @@ AFRAME.registerComponent('game', {
       }
       const d = V(tx - g.position.x, 0, tz - g.position.z), len = d.length();
       if (len > .04) {
-        d.multiplyScalar(Math.min(len, 1.7*dt)/len); g.position.add(d); moving = 1;
+        d.multiplyScalar(Math.min(len, (len > 3 ? 2.6 : 1.8)*dt)/len); g.position.add(d); moving = 1;
         const want = Math.atan2(d.x, d.z), turn = Math.atan2(Math.sin(want-g.rotation.y), Math.cos(want-g.rotation.y));
         g.rotation.y += turn * Math.min(1, dt*7);
       } else if (g.position.z < -22.4) g.rotation.y += Math.atan2(Math.sin(H-g.rotation.y), Math.cos(H-g.rotation.y)) * Math.min(1, dt*4);
@@ -1022,7 +1026,7 @@ AFRAME.registerComponent('game', {
     room(8, -24.05, -32, 3.6, true, false, 'paper', 'wood');
 
     // 7's bed: rounded frame, wrinkled blanket, soft pillow
-    const bed = new T.Group(); L.add(bed);
+    const bed = new T.Group(); bed.position.x = -.45; L.add(bed);
     for (const [x,z] of [[-1.98,-.32],[-1.02,-.32],[-1.98,1.84],[-1.02,1.84]]) mesh(tube(.03,.03,z > 1 ? 1.05 : .75), '#3b3f42', bed, x, z > 1 ? .525 : .375, z);
     for (const x of [-1.98,-1.02]) mesh(tube(.025,.025,2.16), '#3b3f42', bed, x, .46, .76).rotation.x = H;
     for (const y of [.75,1.02]) mesh(tube(.022,.022,.96), '#3b3f42', bed, -1.5, y, 1.84).rotation.z = H;
@@ -1033,9 +1037,11 @@ AFRAME.registerComponent('game', {
     for (let i=0;i<q.count;i++) { const x = q.getX(i), y = q.getY(i), over = Math.max(0, Math.abs(x)-.45);
       q.setXYZ(i, Math.sign(x)*Math.min(Math.abs(x), .45 + over*.25), .695 - over*1.5 + Math.sin(x*14+y*5)*.008 + Math.sin(y*19-x*8)*.007 + Math.max(0, .06-Math.abs(Math.abs(x)-.13)*.5), y); }
     quilt.computeVertexNormals();
-    const blanket = new T.Mesh(quilt, new T.MeshStandardMaterial({map:this.fabric(), color:'#6f8582', roughness:1, side:T.DoubleSide})); blanket.position.set(-1.5,0,.34); L.add(blanket);
-    this.shadow(L, -1.5, .76, 1.6, 2.8, 0);
-    mesh(this.soft(.5,.7,.45,.04), '#5d5348', bed, -2.18, .35, -1.6); mesh(this.soft(.42,.2,.02,.008), '#4a4239', bed, -2.18, .5, -1.37); mesh(ball(.022), '#b8bcbe', bed, -2.18, .5, -1.345);
+    const blanket = new T.Mesh(quilt, new T.MeshStandardMaterial({map:this.fabric(), color:'#6f8582', roughness:1, side:T.DoubleSide})); blanket.position.set(-1.95,0,.34); L.add(blanket);
+    this.shadow(L, -1.95, .76, 1.6, 2.8, 0);
+    const stand = new T.Group(); stand.position.set(-1.12, 0, 1.55); stand.rotation.y = Math.PI; L.add(stand);
+    mesh(this.soft(.46,.7,.45,.04), '#5d5348', stand, 0, .35, 0); mesh(this.soft(.38,.2,.02,.008), '#4a4239', stand, 0, .5, .23); mesh(ball(.022), '#b8bcbe', stand, 0, .5, .255);
+    mesh(tube(.04,.033,.11), '#b9c4c6', stand, .1, .76, .04); this.shadow(L, -1.12, 1.55, .8, .8, 0); this.weld(stand);
     this.weld(bed); this.weld(trim);
 
     this.door = new T.Group(); this.door.position.set(-.71, 0, -24.02); L.add(this.door);
@@ -1104,9 +1110,9 @@ AFRAME.registerComponent('game', {
     this.heightFix = this.rig.position.y;
     this.level.visible = true; this.lamps.forEach(p => p.intensity = p.userData.power);
     document.getElementById('sky').setAttribute('light', 'intensity', .22);
-    this.inBed = true; this.following = false; this.doorOpen = false; this.door.rotation.y = 0; this.seen = {}; this.lucaTurn = 0; this.luca.rotation.y = Math.PI;
+    this.inBed = true; this.following = false; this.manOut = false; this.manLined = false; this.doorOpen = false; this.door.rotation.y = 0; this.seen = {}; this.lucaTurn = 0; this.luca.rotation.y = Math.PI;
     this.manGroup.position.set(100.1, 0, -1.1); this.manGroup.rotation.y = 0;
-    this.stand(98.55, 1.4, .55); this.panel.position.set(98.6, .8, -.2);
+    this.stand(98.1, 1.4, .55); this.panel.position.set(98.15, .8, -.2);
     this.later(2, () => this.say('7. 7, wake up.'));
     this.later(5, () => this.say('Luca has lost control.\nHe has gone wild.'));
     this.later(10, () => this.say('I need your help.\nYou are the only one who can reach him.'));
