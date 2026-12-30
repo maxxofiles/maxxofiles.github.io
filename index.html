@@ -608,7 +608,6 @@ AFRAME.registerComponent('game', {
     } else if (page === 'main') {
       this.dots.forEach(d => d.renderOrder = 32);
       plate('PATIENT 7', 1.1, .2, .3, 0);
-      plate('New bedroom update - Dec 30, 1 PM', .9, .06, -.34, 0);
       plate('PLAY', .6, .16, .06, 0, () => this.openMenu('play'));
       plate('OPTIONS', .6, .16, -.14, 0, () => this.openMenu('options'));
     } else if (page === 'play') {
@@ -834,6 +833,7 @@ AFRAME.registerComponent('game', {
       mesh(ball(.022), skin, head, s*.099, .004, -.004).scale.set(.35,1.3,.85);
       mesh(new T.TorusGeometry(.012,.004,6,14), '#a9705c', head, s*.106, .006, -.002).rotation.y = Math.PI/2;
     }
+    if (o.styled) { this.boyHair(head); return {g, J, head, face}; }
     const cap = mesh(new T.SphereGeometry(1,32,20,0,Math.PI*2,0,1.55), o.hair, head, 0, .028, -.01); cap.scale.set(.108,.129,.12); cap.rotation.x = -.36;
     mesh(new T.SphereGeometry(1,32,20,Math.PI/2+.95,Math.PI*2-1.9,0,2.05), o.hair, head, 0, .016, -.006).scale.set(.108,.127,.12);
     for (let i=0;i<o.locks;i++) {
@@ -842,6 +842,32 @@ AFRAME.registerComponent('game', {
       mesh(new T.TubeGeometry(curve,8,.0035,4), o.hair, head);
     }
     return {g, J, head, face};
+  },
+
+  boyHair(head) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const q = c.getContext('2d');
+    q.fillStyle = '#4b2f1d'; q.fillRect(0,0,1024,256);
+    const tones = ['#2e1c11','#3a2416','#5d3c25','#6e492d','#825a39'];
+    for (let i=0;i<2600;i++) { const x = Math.random()*1100-60, y = Math.random()*256-40, n = 30+Math.random()*90;
+      q.strokeStyle = tones[i%5]; q.globalAlpha = .35+Math.random()*.45; q.lineWidth = .8+Math.random()*1.8;
+      q.beginPath(); q.moveTo(x,y); q.quadraticCurveTo(x+n*.12, y+n*.5, x+n*.38, y+n); q.stroke(); }
+    const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace;
+    // how far down the hair reaches, going from the forehead (0) round to the nape (PI)
+    const line = [[0,1.0],[.45,.98],[.95,1.1],[1.25,1.55],[1.5,1.42],[1.85,1.72],[2.3,2.22],[Math.PI,2.38]];
+    const reach = a => { let i = 1; while (i < line.length-1 && a > line[i][0]) i++; const [a0,p0] = line[i-1], [a1,p1] = line[i]; return p0+(p1-p0)*(a-a0)/(a1-a0); };
+    const W = 160, R = 40, pos = [], uv = [], idx = [];
+    for (let j=0;j<=R;j++) for (let i=0;i<=W;i++) {
+      const az = i/W*Math.PI*2 - Math.PI, a = Math.abs(az), t = j/R;
+      const front = Math.max(0, 1-a/1.1);
+      const end = reach(a) + front*(.09*Math.sin(az*2.2-.6) + .035*Math.sin(az*17) + .02*Math.sin(az*31));   // swept, slightly jagged fringe
+      const phi = t*end, edge = Math.min(1, (1-t)/.2);
+      const lift = 1 + edge*(.03 + .075*front*Math.sin(Math.min(1,t*1.15)*Math.PI) + .016*Math.sin(az*19+phi*5) + .009*Math.sin(az*43-phi*9)) - (1-edge)*.035;
+      pos.push(.109*lift*Math.sin(phi)*Math.sin(az), .022 + .13*lift*Math.cos(phi), -.008 + .119*lift*Math.sin(phi)*Math.cos(az));
+      uv.push(i/W, 1-t);
+      if (i < W && j < R) { const k = j*(W+1)+i; idx.push(k, k+W+1, k+1, k+1, k+W+1, k+W+2); }
+    }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos,3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv,2)); geo.setIndex(idx); geo.computeVertexNormals();
+    head.add(new T.Mesh(geo, new T.MeshStandardMaterial({map, roughness:.62, side:T.DoubleSide})));
   },
 
   shadow(parent, x, z, w, d, yaw) {
@@ -1027,7 +1053,7 @@ AFRAME.registerComponent('game', {
     room(8, -24.05, -32, 3.6, true, false, 'paper', 'wood');
 
     // 7's bed: rounded frame, wrinkled blanket, soft pillow
-    const bed = new T.Group(); bed.position.x = -.45; L.add(bed);
+    const bed = new T.Group(); bed.position.set(-.45, 0, .63); L.add(bed);
     for (const [x,z] of [[-1.98,-.32],[-1.02,-.32],[-1.98,1.84],[-1.02,1.84]]) mesh(tube(.03,.03,z > 1 ? 1.05 : .75), '#3b3f42', bed, x, z > 1 ? .525 : .375, z);
     for (const x of [-1.98,-1.02]) mesh(tube(.025,.025,2.16), '#3b3f42', bed, x, .46, .76).rotation.x = H;
     for (const y of [.75,1.02]) mesh(tube(.022,.022,.96), '#3b3f42', bed, -1.5, y, 1.84).rotation.z = H;
@@ -1038,11 +1064,11 @@ AFRAME.registerComponent('game', {
     for (let i=0;i<q.count;i++) { const x = q.getX(i), y = q.getY(i), over = Math.max(0, Math.abs(x)-.45);
       q.setXYZ(i, Math.sign(x)*Math.min(Math.abs(x), .45 + over*.25), .695 - over*1.5 + Math.sin(x*14+y*5)*.008 + Math.sin(y*19-x*8)*.007 + Math.max(0, .06-Math.abs(Math.abs(x)-.13)*.5), y); }
     quilt.computeVertexNormals();
-    const blanket = new T.Mesh(quilt, new T.MeshStandardMaterial({map:this.fabric(), color:'#6f8582', roughness:1, side:T.DoubleSide})); blanket.position.set(-1.95,0,.34); L.add(blanket);
-    this.shadow(L, -1.95, .76, 1.6, 2.8, 0);
-    const stand = new T.Group(); stand.position.set(-1.12, 0, 1.55); stand.rotation.y = Math.PI; L.add(stand);
+    const blanket = new T.Mesh(quilt, new T.MeshStandardMaterial({map:this.fabric(), color:'#6f8582', roughness:1, side:T.DoubleSide})); blanket.position.set(-1.95,0,.97); L.add(blanket);
+    this.shadow(L, -1.95, 1.39, 1.6, 2.2, 0);
+    const stand = new T.Group(); stand.position.set(-1.12, 0, 2.24); stand.rotation.y = Math.PI; L.add(stand);
     mesh(this.soft(.46,.7,.45,.04), '#5d5348', stand, 0, .35, 0); mesh(this.soft(.38,.2,.02,.008), '#4a4239', stand, 0, .5, .23); mesh(ball(.022), '#b8bcbe', stand, 0, .5, .255);
-    mesh(tube(.04,.033,.11), '#b9c4c6', stand, .1, .76, .04); this.shadow(L, -1.12, 1.55, .8, .8, 0); this.weld(stand);
+    mesh(tube(.04,.033,.11), '#b9c4c6', stand, .1, .76, .04); this.shadow(L, -1.12, 2.24, .8, .5, 0); this.weld(stand);
     this.weld(bed); this.weld(trim);
 
     this.door = new T.Group(); this.door.position.set(-.71, 0, -24.02); L.add(this.door);
@@ -1093,8 +1119,8 @@ AFRAME.registerComponent('game', {
       const tubeLight = new T.Mesh(tube(.022,.022,.68), new T.MeshBasicMaterial({color:'#e6f4f0'})); tubeLight.rotation.z = H; tubeLight.position.set(0,y-.045,z); L.add(tubeLight);
     }
     // Luca
-    this.cloth('#b9b2a0', '#c9bda4', true); this.cloth('#1a100b', '#24170f');
-    const p = this.human({shirt:'#b9b2a0', gown:true, shoes:'#cfccc2', hair:'#1a100b', locks:170, seg:128, morph:true});
+    this.cloth('#b9b2a0', '#c9bda4', true); 
+    const p = this.human({shirt:'#b9b2a0', gown:true, shoes:'#cfccc2', hair:'#1a100b', styled:true, locks:0, seg:128, morph:true});
     const luca = this.luca = p.g; this.lucaFace = p.face; luca.position.set(0,0,-29); L.add(luca);
     p.J.sh.forEach((j,k) => j.rotation.z = (k ? 1 : -1)*.13); p.J.el.forEach(j => j.rotation.x = -.18);
     mesh(new T.TorusGeometry(.032,.007,6,20), '#e8e6dd', p.J.el[0], 0, -.24, 0).rotation.x = H;
@@ -1113,7 +1139,7 @@ AFRAME.registerComponent('game', {
     document.getElementById('sky').setAttribute('light', 'intensity', .22);
     this.inBed = true; this.following = false; this.manOut = false; this.manLined = false; this.doorOpen = false; this.door.rotation.y = 0; this.seen = {}; this.lucaTurn = 0; this.luca.rotation.y = Math.PI;
     this.manGroup.position.set(100.1, 0, -1.1); this.manGroup.rotation.y = 0;
-    this.stand(98.1, 1.4, .55); this.panel.position.set(98.15, .8, -.2);
+    this.stand(98.1, 2.0, .55); this.panel.position.set(98.15, .8, .4);
     this.later(2, () => this.say('7. 7, wake up.'));
     this.later(5, () => this.say('Luca has lost control.\nHe has gone wild.'));
     this.later(10, () => this.say('I need your help.\nYou are the only one who can reach him.'));
