@@ -170,6 +170,9 @@ AFRAME.registerComponent('game', {
       const local = n => bone(n).position.clone();
       const palm = V().crossVectors(joints.axis, local('middle-finger-phalanx-proximal').sub(local('wrist')).normalize()).multiplyScalar(side);
       const target = local('ring-finger-phalanx-proximal').addScaledVector(palm, .035);
+      joints.palm = palm.clone().normalize();
+      const ahead = local('middle-finger-phalanx-proximal').sub(local('wrist'));
+      joints.spread = Math.sign(V().crossVectors(joints.palm, ahead).dot(joints.axis)) || 1;
       joints.thumbAxis = V().crossVectors(local('thumb-tip').sub(local('thumb-phalanx-proximal')), target.sub(local('thumb-phalanx-proximal'))).normalize();
       joints.chains = ['index-finger','middle-finger','ring-finger','pinky-finger','thumb'].map(n =>
         (n === 'thumb' ? ['phalanx-proximal','phalanx-distal','tip'] : ['phalanx-proximal','phalanx-intermediate','phalanx-distal','tip'])
@@ -364,6 +367,7 @@ AFRAME.registerComponent('game', {
 
   squeeze(h, t, dt) {
     this.strain(h, 1, dt);
+    h.crushing = .15;
     this.focus = .15;
     if (!t.squeezed) this.grunt();
     t.squeezed = (t.squeezed || 0) + dt;
@@ -412,7 +416,37 @@ AFRAME.registerComponent('game', {
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx,ry); return t;
   },
 
+  fabric() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    x.fillStyle = '#c3d3d2'; x.fillRect(0,0,256,256);
+    for (let i=0;i<256;i+=3) { x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(i,0,1,256); x.fillStyle = 'rgba(40,70,80,.13)'; x.fillRect(0,i,256,1); }
+    for (let row=0;row<8;row++) for (let col=0;col<8;col++) {
+      const px = col*32 + (row%2 ? 24 : 8), py = row*32 + 16;
+      x.fillStyle = '#476b80';
+      for (const [dx,dy] of [[0,-5],[5,0],[0,5],[-5,0]]) { x.beginPath(); x.arc(px+dx, py+dy, 2.4, 0, 7); x.fill(); }
+      x.fillStyle = '#7d4f55'; x.fillRect(px-1.5, py-1.5, 3, 3);
+    }
+    for (let i=0;i<14;i++) { x.strokeStyle = i%2 ? 'rgba(30,50,60,.16)' : 'rgba(255,255,255,.2)'; x.lineWidth = 2+Math.random()*5;
+      const a = Math.random()*256, b = Math.random()*256; x.beginPath(); x.moveTo(a,b); x.quadraticCurveTo(a+20, b+30, a+(Math.random()-.5)*30, b+80); x.stroke(); }
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2,2); return t;
+  },
+
+  flesh() {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
+    x.fillStyle = '#ba846c'; x.fillRect(0,0,512,512);
+    for (let i=0;i<60;i++) { const a = Math.random()*512, b = Math.random()*512, r = 15+Math.random()*50, g = x.createRadialGradient(a,b,0,a,b,r);
+      const col = ['150,60,60','215,170,140','120,90,100'][i%3]; g.addColorStop(0,'rgba('+col+',.22)'); g.addColorStop(1,'rgba('+col+',0)'); x.fillStyle = g; x.fillRect(a-r,b-r,2*r,2*r); }
+    for (let i=0;i<14000;i++) { x.fillStyle = i%2 ? 'rgba(80,35,20,.2)' : 'rgba(255,220,195,.2)'; x.fillRect(Math.random()*512, Math.random()*512, 1.5, 1.5); }
+    for (let i=0;i<40;i++) { x.fillStyle = 'rgba(100,55,35,.4)'; x.beginPath(); x.arc(Math.random()*512, Math.random()*512, .8+Math.random()*1.8, 0, 7); x.fill(); }
+    x.strokeStyle = 'rgba(60,35,25,.22)'; x.lineWidth = .8;
+    for (let i=0;i<500;i++) { const a = Math.random()*512, b = Math.random()*512; x.beginPath(); x.moveTo(a,b); x.lineTo(a+3, b+8); x.stroke(); }
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+  },
+
   skinUp() {
+    for (const [color, tex, rough, bump] of [['#9fb8b5', this.fabric(), 1, 1.5], ['#b07c62', this.flesh(), .6, .5]]) {
+      const m = mat(color); m.map = m.bumpMap = tex; m.bumpScale = bump; m.roughness = rough; m.color.set('#ffffff'); m.needsUpdate = true;
+    }
     const light = 'rgba(255,215,185,.18)', dark = 'rgba(90,35,25,.14)';
     const set = (color, base, marks, rough) => { const m = mat(color); m.map = this.grain(base, marks, 2, 2); m.color.set('#ffffff'); m.roughness = rough; m.bumpMap = m.map; m.bumpScale = .6; m.needsUpdate = true; };
     set('#c99272', '#c99272', [light, dark, 'rgba(120,40,40,.12)'], .6);
@@ -546,9 +580,14 @@ AFRAME.registerComponent('game', {
       const line = h.el.getObject3D('line'); if (line) line.visible = false;
       const rc = h.el.getAttribute('raycaster');
       if (rc) h.g.quaternion.setFromUnitVectors(V(0,0,-1), V().copy(rc.direction).normalize());
-      h.curl += ((h.grip ? 1.2 : .15) - h.curl) * Math.min(1, dt*15);
+      h.power = !!h.held || h.crushing > 0; h.crushing = Math.max(0, (h.crushing || 0) - dt);
+      h.curl += ((h.power ? .22 : h.grip ? 1.2 : .15) - h.curl) * Math.min(1, dt*15);
       (h.joints.chains || []).forEach((chain,i) => {
-        const total = new T.Quaternion(), bend = new T.Quaternion().setFromAxisAngle(i === 4 ? h.joints.thumbAxis : h.joints.axis, i === 4 ? (h.thumb ? .7 : h.curl*.4) : h.side*h.curl*.95);
+        h.open = (h.open || 0) + ((h.power ? 1 : 0) - (h.open || 0)) * Math.min(1, dt*.6);
+        const shiver = h.power ? (Math.random()-.5)*.09 + Math.sin(time/35 + i*1.7)*.035 : 0;
+        const curl = h.curl + shiver;
+        const total = new T.Quaternion().setFromAxisAngle(h.joints.palm, h.joints.spread*[.2,.02,-.16,-.34,0][i]*h.open);
+        const bend = new T.Quaternion().setFromAxisAngle(i === 4 ? h.joints.thumbAxis : h.joints.axis, i === 4 ? (h.thumb ? .7 : curl*.4) : h.side*curl*(h.power ? .62 : .95));
         const pos = chain[0].p.clone();
         chain.forEach((j,k) => {
           if (k) pos.add(j.p.clone().sub(chain[k-1].p).applyQuaternion(total));
