@@ -21,7 +21,8 @@ const CHAPTERS = [
   {name:'1  The Hallway', saved:'patient7-ch2', start:g => g.startChapter2()},
   {name:'2  Standoff', saved:'patient7-ch3', start:g => g.startStandoff()},
   {name:'3  Syringe', saved:'patient7-ch4', start:g => g.startEscape()},
-  {name:'4  Coming soon', saved:'patient7-ch5', start:g => g.openMenu('soon')}
+  {name:'4  Vent', saved:'patient7-ch5', start:g => g.startVent()},
+  {name:'5  Coming soon', saved:'patient7-ch6', start:g => g.openMenu('soon')}
 ];
 
 AFRAME.registerComponent('game', {
@@ -435,7 +436,7 @@ AFRAME.registerComponent('game', {
     }
     const right = V(-look.z, 0, look.x);
     this.walk(head, look, right, dt);
-    this.legs.forEach(l => [l.thigh, l.shin, l.knee, l.foot].forEach(m => m.visible = !this.inBed));
+    this.legs.forEach(l => [l.thigh, l.shin, l.knee, l.foot].forEach(m => m.visible = !this.inBed && !this.seated));
     this.torso.position.copy(head).addScaledVector(look, -.14);
     this.torso.rotation.y = Math.atan2(-look.x, -look.z);
     this.hands.forEach((h,i) => {
@@ -586,7 +587,7 @@ AFRAME.registerComponent('game', {
     this.dark = T.MathUtils.clamp(this.dark + (this.quit || this.blackout ? dt/2.5 : -dt/3), 0, 1);
     this.black.material.opacity = this.dark;
     this.black.visible = this.dark > .001;
-    this.showHands(!!(this.menu && this.menu.visible && ['continue','continue3','continue4','continue5','soon'].includes(this.page)));
+    this.showHands(!!(this.menu && this.menu.visible && ['continue','continue3','continue4','continue5','continue6','soon'].includes(this.page)));
     this.black.position.copy(head);
     if (this.quit && this.dark === 1) { this.quit = false; this.el.exitVR(); }
   },
@@ -749,7 +750,7 @@ AFRAME.registerComponent('game', {
     const y = this.el.camera.el.object3D.position.y;
     if (y < .2) return false;                 // the headset hasn't reported where it is yet
     this.heightFix = T.MathUtils.clamp(this.eye - y, -.9, 1.5);
-    this.rig.position.y = this.heightFix - (this.inBed ? .55 : 0);
+    this.rig.position.y = this.heightFix - (this.inBed ? .55 : this.seated ? .45 : 0);
     return true;
   },
 
@@ -797,14 +798,15 @@ AFRAME.registerComponent('game', {
     };
     const back = new T.Mesh(new T.PlaneGeometry(1.24,.86), new T.MeshBasicMaterial({color:'#05070a', transparent:true, opacity:.82, depthTest:false, fog:false}));
     back.position.y = .02; back.scale.y = 1.06; back.renderOrder = 29; this.menu.add(back);
-    const top = page === 'continue' || page === 'continue3' || page === 'continue4' || page === 'continue5' || page === 'soon';
+    const top = page === 'continue' || page === 'continue3' || page === 'continue4' || page === 'continue5' || page === 'continue6' || page === 'soon';
     back.renderOrder = top ? 110 : 29;
     if (top) {
-      plate(page === 'continue' ? 'CHAPTER 1' : page === 'continue3' ? 'CHAPTER 2: STANDOFF' : page === 'continue4' ? 'CHAPTER 3: SYRINGE' : 'CHAPTER 4', 1.1, .2, .2, 0);
+      plate(page === 'continue' ? 'CHAPTER 1' : page === 'continue3' ? 'CHAPTER 2: STANDOFF' : page === 'continue4' ? 'CHAPTER 3: SYRINGE' : page === 'continue5' ? 'CHAPTER 4: VENT' : 'CHAPTER 5', 1.1, .2, .2, 0);
       if (page === 'continue') plate('CONTINUE', .6, .17, -.06, 0, () => this.startChapter2());
       else if (page === 'continue3') plate('CONTINUE', .6, .17, -.06, 0, () => this.startStandoff());
       else if (page === 'continue4') plate('CONTINUE', .6, .17, -.06, 0, () => this.startEscape());
-      else if (page === 'continue5') plate('CONTINUE', .6, .17, -.06, 0, () => this.openMenu('soon'));
+      else if (page === 'continue5') plate('CONTINUE', .6, .17, -.06, 0, () => this.startVent());
+      else if (page === 'continue6') plate('CONTINUE', .6, .17, -.06, 0, () => this.openMenu('soon'));
       else { plate('Coming next.', 1, .1, .04, 0); plate('MAIN MENU', .6, .15, -.16, 0, () => this.openMenu('main')); }
       this.menu.children.forEach(m => { if (m !== back) m.renderOrder = 111; });
       this.dots.forEach(d => d.renderOrder = 112);
@@ -897,7 +899,7 @@ AFRAME.registerComponent('game', {
       this.humTones = [[55,'sawtooth',.8],[55.7,'sawtooth',.8],[110,'sine',.7],[165,'sine',.3]].map(([f,type,vol]) => {
         const o = a.createOscillator(), v = a.createGain(); o.type = type; o.frequency.value = f; v.gain.value = vol; o.connect(v).connect(lp); o.start(); return {o,f}; });
     }
-    const held = this.hands.filter(h => h.held), on = held.length || this.hands.some(h => h.crushing > 0 || (h.onDoor && !this.paused)) || (this.act && this.act.power && !this.paused) || (this.fight && (this.fight.phase === 'tug' || this.hands.some(h => h.onShelf)) && !this.paused);
+    const held = this.hands.filter(h => h.held), on = held.length || this.hands.some(h => h.crushing > 0 || (h.onDoor && !this.paused)) || (this.act && this.act.power && !this.paused) || (this.vent && this.vent.power && !this.paused) || (this.fight && (this.fight.phase === 'tug' || this.hands.some(h => h.onShelf)) && !this.paused);
     const heavy = held.some(h => h.held.kind === 'dummy') || (this.act && this.act.phase === 'lift');
     this.humGain.gain.setTargetAtTime(on ? (heavy ? .062 : .042) : 0, a.currentTime, on ? .25 : .12);
     this.humTones.forEach(t => t.o.frequency.setTargetAtTime(t.f*(heavy ? .82 : 1), a.currentTime, .2));
@@ -931,6 +933,7 @@ AFRAME.registerComponent('game', {
   },
 
   allowed(x, z) {
+    if (this.vent) return Math.abs(x - 200) < 2.2 && Math.abs(z) < 2.3 && !(x > 200.9 && z < -1.3) && !(x < 200.3 && z < -1.65) && !(x > 201.8 && Math.abs(z) < 1) && !(x < 198.3 && z < -.45);
     const X = x - 100;
     const rects = [[-2.2,2.2,-2.2,2.2], [-.5,.5,-3.3,-2], [-1.2,1.2,-23.7,-3]];
     if (this.doorOpen) rects.push([-.55,.55,-24.7,-23.5], [-3.6,3.6,-31.6,-24.4]);
@@ -1702,6 +1705,7 @@ AFRAME.registerComponent('game', {
   endStandoff() {
     const f = this.fight || this.after;
     this.endEscape();
+    this.endVent();
     this.endJam();
     if (this.lockParts) this.resetLock(true);
     if (this.luca) { this.luca.rotation.set(0, this.luca.rotation.y, 0); this.luca.position.set(0,0,-29); this.lucaJ.sh.forEach(j => j.rotation.x = 0); this.lucaJ.hip.forEach(j => j.rotation.set(0,0,0)); this.lucaJ.knee.forEach(j => j.rotation.x = 0);
@@ -2225,10 +2229,344 @@ AFRAME.registerComponent('game', {
     this.say(''); this.grunt(); this.noise(.6, 500, 1);
   },
 
+  // ---------- chapter 4: vent ----------
+  buildVent() {
+    const R = this.ventRoom = new T.Group(); R.position.x = 200; this.world.add(R);
+    const H = Math.PI/2;
+    const flat = (m_, w, h, x, y, z, rx, ry) => { const m = new T.Mesh(new T.PlaneGeometry(w,h), m_); m.position.set(x,y,z); m.rotation.set(rx,ry,0,'YXZ'); R.add(m); return m; };
+    flat(this.surface('floor', 2.5, 2.5), 5, 5, 0, 0, 0, -H, 0);
+    flat(this.surface('ceil', 2.5, 2.5), 5, 5, 0, 3, 0, H, 0);
+    for (const [x,z,ry] of [[0,-2.5,0],[0,2.5,Math.PI],[-2.5,0,H],[2.5,0,-H]]) {
+      flat(this.surface('wall', 1.7, 1), 5, 3, x, 1.5, z, 0, ry);
+      for (const [y,h,c] of [[.065,.13,'#262a28'],[1.14,.05,'#3c423f']]) mesh(box(x ? .04 : 5, h, x ? 5 : .04), c, R, x*.992, y, z*.992);
+    }
+    this.corners(R, -2.5, 2.5, -2.5, 2.5, 3, false, false);
+    // a bare tube light
+    mesh(this.soft(.8,.06,.26,.02), '#3a3f3e', R, 0, 2.96, -.4);
+    const tubeLight = new T.Mesh(tube(.022,.022,.68), new T.MeshBasicMaterial({color:'#e6f4f0'})); tubeLight.rotation.z = H; tubeLight.position.set(0, 2.915, -.4); R.add(tubeLight);
+    this.ventLamp = new T.PointLight('#dbe8ec', 3.2, 12, 1.3); this.ventLamp.position.set(0, 2.6, -.4); R.add(this.ventLamp);
+    const back = new T.PointLight('#cfd8d0', 1.1, 8, 1.4); back.position.set(0, 2.4, 1.3); R.add(back);
+    // the chair
+    const chair = new T.Group(); R.add(chair);
+    mesh(this.soft(.46,.05,.44,.012), '#5e3d27', chair, 0, .44, .08);
+    for (const x of [-.2,.2]) { mesh(box(.045,.44,.045), '#3d281a', chair, x, .22, -.11); mesh(box(.045,1.05,.045), '#3d281a', chair, x, .52, .28); }
+    for (const y of [.72,.9]) mesh(box(.4,.07,.025), '#5e3d27', chair, 0, y, .29);
+    this.shadow(R, 0, .08, .8, .8, 0);
+    // her legs, sitting
+    const limb = (a, b, r1, r2, c) => this.span(mesh(tube(r2, r1, 1), c, R), a, b);
+    for (const s of [-1,1]) {
+      limb(V(s*.1,.53,.1), V(s*.17,.53,-.3), .085, .058, '#9fb8b5'); mesh(ball(.056), '#b07c62', R, s*.17, .525, -.3);
+      limb(V(s*.17,.52,-.3), V(s*.19,.09,-.66), .05, .035, '#b07c62');
+      mesh(pill(.046,.12), '#d8d6cc', R, s*.19, .055, -.71).rotation.x = H;
+    }
+    // table in the corner, with a drawer unit beside it
+    const top = .76;
+    mesh(this.soft(1.1,.05,.7,.012), '#6b4a32', R, 1.6, top-.025, -1.85);
+    for (const x of [1.1,2.1]) for (const z of [-2.15,-1.55]) mesh(box(.06,top-.05,.06), '#4a2f1e', R, x, (top-.05)/2, z);
+    this.shadow(R, 1.6, -1.85, 1.6, 1.1, 0);
+    mesh(this.soft(.5,.9,.45,.02), '#5d6560', R, -1.9, .45, -2.2);
+    for (const y of [.22,.5,.76]) mesh(box(.2,.025,.02), '#b8bcbe', R, -1.9, y, -1.965);
+    const door = this.door3d('B'); door.position.set(-2.47, 0, .3); door.rotation.y = H; R.add(door);
+    this.ventClutter(R);
+    // the vent, high on the wall behind her
+    const v = V(-.5, 1.62, 2.47);
+    this.ventAt = V(200 + v.x, v.y, v.z - .03);
+    const hole = new T.Mesh(new T.PlaneGeometry(.66,.46), new T.MeshBasicMaterial({color:'#010102'})); hole.position.set(v.x, v.y, v.z+.022); hole.rotation.y = Math.PI; R.add(hole);
+    for (const [w,h,x,y] of [[.76,.05,0,.255],[.76,.05,0,-.255],[.05,.46,.355,0],[.05,.46,-.355,0]]) mesh(this.soft(w,h,.05,.012), '#565c5e', R, v.x+x, v.y+y, v.z);
+    const steel = new T.MeshStandardMaterial({color:'#9aa0a2', roughness:.4, metalness:.7});
+    const grille = this.grille = new T.Group(); grille.position.set(v.x+.33, v.y, v.z-.035); R.add(grille);
+    const slat = (w,h,x,y,tilt) => { const m = new T.Mesh(box(w,h,.014), steel); m.position.set(x,y,0); m.rotation.x = tilt; grille.add(m); };
+    for (let i=0;i<8;i++) slat(.64, .034, -.33, -.18 + i*.052, -.5);
+    for (const x of [-.02,-.33,-.64]) slat(.022, .45, x, 0, 0);
+    for (const y of [-.22,.22]) slat(.66, .026, -.33, y, 0);
+  },
+
+  // the room around her: an old records room, all greys and browns
+  ventClutter(R) {
+    const H = Math.PI/2;
+    const group = (x, z, yaw=0, y=0) => { const g = new T.Group(); g.position.set(x,y,z); g.rotation.y = yaw; R.add(g); return g; };
+    const put = (p, geo, c, x, y, z) => mesh(geo, c, p, x, y, z);
+    const sheet = this.painted(128, 160, (q,r) => { q.fillStyle = '#bdb8a6'; q.fillRect(0,0,128,160); q.fillStyle = 'rgba(35,35,40,.6)'; for (let y=18;y<146;y+=10) q.fillRect(12,y,55+r(48),2); q.fillStyle = 'rgba(80,60,35,.25)'; q.beginPath(); q.arc(34,126,24,0,7); q.fill(); }, {roughness:.95, side:T.DoubleSide});
+    const paper = (p, w, h, x, y, z, rx, ry, rz) => { const m = new T.Mesh(new T.PlaneGeometry(w,h), sheet); m.position.set(x,y,z); m.rotation.set(rx,ry,rz,'YXZ'); p.add(m); };
+
+    // desk with an old computer, facing her
+    const desk = group(-.55, -2.12);
+    put(desk, this.soft(1.35,.05,.66,.012), '#4f3c2e', 0, .74, 0);
+    for (const x of [-.63,.63]) put(desk, box(.05,.72,.6), '#35302b', x, .36, 0);
+    put(desk, box(.38,.5,.55), '#46413a', .4, .45, 0);
+    for (const y of [.3,.47,.62]) put(desk, box(.14,.018,.02), '#8f9294', .4, y, .285);
+    put(desk, this.soft(.46,.38,.36,.035), '#9b9682', -.12, 1.02, -.08);
+    put(desk, box(.22,.06,.2), '#8a8574', -.12, .8, -.06);
+    const screen = this.painted(256, 192, (q) => { q.fillStyle = '#07120c'; q.fillRect(0,0,256,192); q.fillStyle = '#5f9a70'; q.font = '17px monospace';
+      ['SUBJECT FILE 007','------------------','STATUS: SEDATED','RESPONSE: VIOLENT','TRANSFER: PENDING','','> _'].forEach((t,i) => q.fillText(t, 16, 30 + i*23));
+      for (let y=0;y<192;y+=3) { q.fillStyle = 'rgba(0,0,0,.35)'; q.fillRect(0,y,256,1); } }, {emissive:'#ffffff', emissiveIntensity:.25, roughness:.3});
+    screen.emissiveMap = screen.map;
+    const face = new T.Mesh(new T.PlaneGeometry(.35,.26), screen); face.position.set(-.12, 1.03, .104); desk.add(face);
+    put(desk, this.soft(.4,.028,.15,.008), '#8f8a78', -.14, .78, .2);
+    for (let i=0;i<5;i++) for (let j=0;j<13;j++) put(desk, box(.022,.008,.019), '#5c594f', -.315 + j*.029, .798, .145 + i*.026);
+    put(desk, this.soft(.06,.03,.09,.014), '#8f8a78', .17, .78, .2);
+    put(desk, this.soft(.19,.42,.4,.015), '#8d8977', .46, .98, -.08);
+    for (const y of [1.13,1.08]) put(desk, box(.14,.022,.008), '#3a3832', .46, y, .123);
+    put(desk, ball(.007), '#6fae72', .41, .9, .123);
+    for (let i=0;i<5;i++) paper(desk, .19, .25, .2 + Math.random()*.1, .767 + i*.002, .14, -H, Math.random()*1.4 - .7, 0);
+    put(desk, tube(.012,.012,.3), '#2b2d2f', -.55, .92, -.1); put(desk, tube(.04,.08,.09), '#3b4144', -.55, 1.09, -.06); put(desk, tube(.075,.085,.02), '#2b2d2f', -.55, .775, -.1);
+    this.weld(desk);
+    // cables trailing to the floor
+    for (const pts of [[[-.12,.95,-.28],[-.2,.5,-.34],[-.5,.03,-.3],[-1.3,.015,-.1]], [[.46,.85,-.3],[.55,.3,-.34],[.3,.015,.1],[.55,.015,.5]]]) {
+      const m = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p => V(...p))), 30, .008, 6), mat('#17181a')); desk.add(m);
+    }
+
+    // filing cabinets along the right wall, one drawer left open
+    [-.55,0,.55].forEach((z,i) => { const c = group(2.23, z, -H);
+      put(c, this.soft(.5,1.35,.5,.012), i === 1 ? '#50585a' : '#5b6263', 0, .675, 0);
+      for (let k=0;k<4;k++) { const open = i === 2 && k === 2 ? .2 : 0, y = .2 + k*.32; put(c, box(.46,.29,.02), '#666d6e', 0, y, .252 + open); put(c, box(.13,.025,.025), '#a3a8aa', 0, y+.05, .27 + open); put(c, box(.09,.045,.005), '#bdb8a6', 0, y-.04, .264 + open);
+        if (open) { put(c, box(.44,.012,.22), '#40474a', 0, y-.12, .15 + open/2); for (let n=0;n<5;n++) put(c, box(.4,.2,.008), '#8d774c', 0, y+.01, .09 + n*.038 + .1); } }
+      this.weld(c); });
+    for (let i=0;i<4;i++) put(R, box(.26,.06,.34), i%2 ? '#8d774c' : '#77653f', 2.2, 1.385 + i*.061, -.55).rotation.y = i*.3;
+
+    // steel shelving on the left wall: boxes, binders, bottles and jars
+    const shelf = group(-2.28, -1.3, H);
+    for (const x of [-.7,.7]) for (const z of [-.19,.19]) put(shelf, box(.035,2,.035), '#4b5052', x, 1, z);
+    for (const y of [.12,.6,1.08,1.56]) put(shelf, box(1.45,.03,.42), '#5a5f61', 0, y, 0);
+    const carton = (x, y, w, h) => { put(shelf, this.soft(w,h,.34,.008), '#7a664a', x, y + h/2 + .016, 0); put(shelf, box(.05,.003,.342), '#a08c68', x, y + h + .019, 0); paper(shelf, .12, .08, x, y + h*.55, .172, 0, 0, 0); };
+    carton(-.45,.12,.42,.3); carton(.12,.12,.5,.34); carton(-.4,1.56,.5,.26); carton(.42,1.08,.4,.28);
+    for (let i=0;i<10;i++) put(shelf, box(.055,.3,.24), ['#3a3f42','#54433a','#2f3830','#6a675d'][i%4], -.6 + i*.062, .765, 0).rotation.z = i > 7 ? .16 : 0;
+    for (let i=0;i<5;i++) { const x = .2 + i*.11, h = .1 + (i%3)*.04; put(shelf, tube(.038,.038,h), i%2 ? '#6d4a2a' : '#9aa6a4', x, .615 + h/2, .03); put(shelf, tube(.022,.022,.028), '#22262a', x, .63 + h, .03); }
+    for (let i=0;i<3;i++) { put(shelf, tube(.07,.07,.2), '#7f8a82', -.55 + i*.2, 1.2, 0); put(shelf, tube(.075,.075,.025), '#3a3f3e', -.55 + i*.2, 1.313, 0); }
+    put(shelf, this.soft(.34,.2,.24,.02), '#2c2f31', .35, 1.69, 0); for (const x of [.27,.43]) put(shelf, tube(.035,.035,.01), '#8f9294', x, 1.7, .128).rotation.x = H;
+    this.weld(shelf);
+
+    // crates and a mop bucket by the back wall, away from the vent
+    const stack = group(1.55, 2.14, Math.PI);
+    for (const [x,y,s,a] of [[-.25,0,.55,.06],[.38,0,.48,-.12],[-.2,.55,.4,.3]]) { put(stack, this.soft(s,s,s,.012), '#6e5a40', x, y + s/2, 0).rotation.y = a;
+      for (const k of [-1,1]) put(stack, box(s+.012,.05,s+.012), '#54432f', x, y + s/2 + k*s*.32, 0).rotation.y = a; }
+    this.weld(stack);
+    const bucket = group(-1.6, 2.15);
+    put(bucket, tube(.17,.13,.28), '#596066', 0, .14, 0); put(bucket, tube(.014,.014,1.35), '#6e5a40', .08, .72, .08).rotation.set(.16, 0, -.14); put(bucket, ball(.08), '#6a675d', 0, .27, -.02).scale.y = .5;
+    this.weld(bucket);
+    const bin = group(.45, -2.2);
+    put(bin, tube(.15,.12,.34), '#3f4548', 0, .17, 0); for (let i=0;i<5;i++) put(bin, ball(.05), '#a9a493', (Math.random()-.5)*.14, .34 + Math.random()*.05, (Math.random()-.5)*.14);
+    this.weld(bin);
+
+    // wall clock and a board covered in notes
+    const clock = group(1.05, -2.465, 0, 2.15);
+    put(clock, tube(.19,.19,.035), '#2b2e30', 0, 0, 0).rotation.x = H; put(clock, tube(.165,.165,.012), '#c9c6b8', 0, 0, .02).rotation.x = H;
+    for (let i=0;i<12;i++) put(clock, box(.01,.028,.004), '#22262a', Math.sin(i*H/3)*.138, Math.cos(i*H/3)*.138, .03).rotation.z = -i*H/3;
+    put(clock, box(.012,.1,.005), '#17181a', .025, .037, .033).rotation.z = -.6; put(clock, box(.008,.14,.005), '#17181a', -.06, -.012, .036).rotation.z = 1.75;
+    const board = group(-.55, -2.47, 0, 1.75);
+    put(board, box(1.2,.7,.025), '#6b543a', 0, 0, 0);
+    for (let i=0;i<9;i++) { const x = -.45 + (i%5)*.225, y = i < 5 ? .14 : -.15; paper(board, .17, .22, x + Math.random()*.03, y, .016 + i*.001, 0, 0, (Math.random()-.5)*.3); put(board, ball(.011), '#7a2a24', x, y + .09, .03); }
+    // pipes overhead and litter underfoot
+    for (const [x,r] of [[-2.3,.06],[-2.12,.035]]) { put(R, tube(r,r,5), '#54565a', x, 2.78, 0).rotation.x = H; for (let z=-2;z<=2;z+=1.3) put(R, box(.1,.03,.05), '#2b2e30', x, 2.86, z); }
+    put(R, tube(.045,.045,3), '#4d4740', 2.4, 1.5, -1.9);
+    for (let i=0;i<22;i++) { const a = Math.random()*6.3, d = .9 + Math.random()*1.3; paper(R, .19, .25, Math.cos(a)*d, .006 + i*.0004, Math.sin(a)*d, -H, Math.random()*6.3, 0); }
+  },
+
+  // things on the table that she can pull to herself; only one of them helps
+  ventItems() {
+    const item = (name, x, z, y, make, yaw) => {
+      const g = new T.Group(); make(g); g.position.set(200+x, y, z); g.rotation.y = yaw; this.world.add(g);
+      return {name, g, home:g.position.clone(), v:V(), loose:false};
+    };
+    const metal = new T.MeshStandardMaterial({color:'#aab0b4', roughness:.3, metalness:.8});
+    const put = (g, geo, m, x, y, z, rz=0) => { const o = new T.Mesh(geo, m); o.position.set(x,y,z); o.rotation.z = rz; g.add(o); return o; };
+    return [
+      item('folder', 1.25, -1.72, .775, g => { mesh(box(.26,.012,.34), '#b79a5c', g, 0, 0, 0); mesh(box(.24,.014,.32), '#e4e0d2', g, .012, .012, .005); mesh(box(.26,.006,.34), '#c2a566', g, 0, .022, 0); mesh(box(.09,.004,.05), '#7a1f1f', g, .04, .027, -.08); }, .3),
+      item('wrench', 1.55, -1.62, .775, g => { put(g, box(.035,.016,.22), metal, 0, 0, 0); for (const z of [-.13,.13]) { const o = put(g, new T.TorusGeometry(.03,.011,8,20,4.6), metal, 0, 0, z); o.rotation.set(Math.PI/2, 0, z < 0 ? 2.4 : -.7); } }, -.7),
+      item('mug', 1.95, -1.65, .805, g => { mesh(tube(.042,.038,.095), '#d8d4c6', g, 0, 0, 0); mesh(new T.TorusGeometry(.028,.008,8,18), '#d8d4c6', g, .046, 0, 0); mesh(tube(.035,.035,.004), '#2a180c', g, 0, .048, 0); }, .5),
+      item('pills', 1.2, -2.05, .815, g => { mesh(tube(.033,.033,.1), '#a85a20', g, 0, 0, 0); mesh(tube(.035,.035,.025), '#e8e4da', g, 0, .062, 0); mesh(tube(.0335,.0335,.045), '#e8e4da', g, 0, -.005, 0); }, 0),
+      item('knife', 1.72, -1.95, .775, g => {
+        mesh(this.soft(.03,.022,.12,.008), '#5a1a14', g, 0, 0, 0);
+        for (const z of [-.045,.045]) put(g, tube(.006,.006,.026), metal, 0, 0, z);
+        const blade = new T.Group(); blade.position.set(0, .002, -.052); g.add(blade);
+        const s = new T.Shape(); s.moveTo(0,-.011); s.lineTo(.075,-.011); s.quadraticCurveTo(.098,-.006,.108,.009); s.lineTo(0,.009);
+        const o = put(blade, new T.ExtrudeGeometry(s, {depth:.003, bevelEnabled:false}), metal, -.0015, 0, 0); o.rotation.y = Math.PI/2;
+        blade.rotation.y = Math.PI;            // folded into the handle until she has it
+        g.userData.blade = blade;
+      }, 1.1)];
+  },
+
+  rope(r=.011) {
+    if (!this.ropeMat) {
+      // twisted brown cord: diagonal strands with dark grooves between them and loose fibres on top
+      const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'), rnd = n => Math.random()*n;
+      for (let x=0;x<128;x++) for (let y=0;y<128;y++) {
+        const k = Math.sin(Math.PI*((x + y)%32)/32)**.6, shade = .28 + .72*k + (Math.random()-.5)*.28;
+        q.fillStyle = 'rgb(' + Math.round(104*shade) + ',' + Math.round(68*shade) + ',' + Math.round(40*shade) + ')'; q.fillRect(x, y, 1, 1);
+      }
+      q.lineWidth = 1; for (let i=0;i<420;i++) { const x = rnd(128), y = rnd(128); q.strokeStyle = i%3 ? 'rgba(160,118,76,.55)' : 'rgba(30,16,8,.6)'; q.beginPath(); q.moveTo(x,y); q.lineTo(x + 3 + rnd(7), y - 2 - rnd(7)); q.stroke(); }
+      const make = (rx, ry) => { const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx,ry); t.anisotropy = 4;
+        return new T.MeshStandardMaterial({map:t, bumpMap:t, bumpScale:4, roughness:1}); };
+      this.ropeMat = make(1, 9);      // straight lengths
+      this.loopMat = make(8, 1);      // the loops
+    }
+    const m = new T.Mesh(tube(r, r, 1), this.ropeMat); m.frustumCulled = false; this.world.add(m); return m;
+  },
+
+  startVent() {
+    this.startChapter2();
+    if (!this.ventRoom) this.buildVent();
+    this.queue = []; this.inBed = false; this.seated = true;
+    this.level.visible = false; this.lamps.forEach(p => p.intensity = 0); this.manGroup.visible = false;
+    this.ventRoom.visible = true; this.grille.rotation.y = 0;
+    this.stand(200, 0, .45); this.panel.position.set(200, 1, -1.4);
+    const link = this.rope();
+    const loops = () => { const g = new T.Group(); this.world.add(g); for (let i=0;i<4;i++) { const m = new T.Mesh(new T.TorusGeometry(.034,.0085,8,24), this.loopMat); m.position.z = i*.016 - .024; m.rotation.z = i; g.add(m); } return g; };
+    const a = this.vent = {phase:'tied', t:0, items:this.ventItems(), wrist:[loops(), loops()], link, legs:[], cut:0, power:false, extra:[link]};
+    for (const s of [-1,1]) {
+      const g = new T.Group(); this.world.add(g); g.position.set(200 + s*.186, .21, -.56);
+      for (let i=0;i<5;i++) { const m = new T.Mesh(new T.TorusGeometry(.058,.0095,8,24), this.loopMat); m.position.y = i*.019 - .04; m.rotation.x = Math.PI/2 + (i%2 ? .12 : -.1); g.add(m); }
+      const tie = this.rope(); this.span(tie, V(200 + s*.186, .2, -.56), V(200 + s*.2, .24, -.11));
+      const shin = V(0, .43, .36).normalize(); g.quaternion.setFromUnitVectors(V(0,1,0), shin);
+      a.legs.push({g, tie, cut:0, done:false});
+    }
+    a.ring = new T.Mesh(new T.TorusGeometry(.11,.006,8,48), new T.MeshBasicMaterial({color:'#eef2f4', transparent:true, opacity:.75, depthTest:false, fog:false})); a.ring.renderOrder = 9; a.ring.visible = false; this.world.add(a.ring);
+    this.later(2.5, () => this.say('Your hands and feet\nare tied to the chair.', 'hint'));
+    this.later(7, () => { if (!a.knife) this.say('Point at something on the table\nand hold grip to pull it to you.', 'hint'); });
+  },
+
+  // strands of rope that fall to the floor once they are cut
+  snap(at, n) {
+    const a = this.vent;
+    this.noise(.12, 3000, .8); this.noise(.3, 600, .6); this.beep(240, .15);
+    for (let i=0;i<n;i++) { const m = this.rope(.009); m.scale.y = .06 + Math.random()*.06; m.position.copy(at); m.rotation.set(Math.random()*3, Math.random()*3, Math.random()*3);
+      a.extra.push(m); (a.scraps || (a.scraps = [])).push({m, v:V((Math.random()-.5)*.8, Math.random()*.6, (Math.random()-.5)*.8)}); }
+  },
+
+  ventStory(head, dt) {
+    const a = this.vent, now = performance.now(), look = this.el.camera.getWorldDirection(V());
+    a.t += dt; a.power = false;
+    this.ventLamp.intensity = Math.random() < .012 ? .5 : 3.2;
+    const wrists = this.hands.map(h => { h.g.updateWorldMatrix(true, false); return h.g.localToWorld(V(0,-.003,.078)); });
+    for (const d of a.scraps || []) { if (!d.v) continue; d.v.y -= 9.8*dt; d.m.position.addScaledVector(d.v, dt); if (d.m.position.y < .012) { d.m.position.y = .012; d.m.rotation.set(Math.PI/2, 0, d.m.rotation.z); d.v = null; } }
+    // the ropes on her wrists follow her hands
+    const bound = a.phase === 'tied' || a.phase === 'armed';
+    a.wrist.forEach((g,i) => { g.visible = bound; g.position.copy(wrists[i]); this.hands[i].g.getWorldQuaternion(g.quaternion); });
+    a.link.visible = bound;
+    if (bound) this.span(a.link, wrists[0], wrists[1]);
+    // loose things fall; a pulled one flies to the hand that wants it
+    for (const it of a.items) {
+      if (it === a.knife || !it.loose || it.by) continue;
+      it.v.y -= 9.8*dt; it.g.position.addScaledVector(it.v, dt);
+      it.g.position.x = T.MathUtils.clamp(it.g.position.x, 197.6, 202.4); it.g.position.z = T.MathUtils.clamp(it.g.position.z, -2.4, 2.4);
+      if (it.g.position.y < .03) { it.g.position.y = .03; it.loose = false; this.noise(.12, 700, .5); }
+    }
+    let target = null;
+    this.hands.forEach((h,i) => {
+      if (a.phase !== 'tied' || !h.el.getAttribute('raycaster')) return;
+      if (h.pulling && !h.grip) { const it = h.pulling; h.pulling = null; it.by = null; it.loose = true; it.v.copy(h.vel).applyQuaternion(this.rig.quaternion).clampLength(0, 3); return; }
+      const {o,d} = this.ray(h);
+      if (!h.pulling) {
+        let best = null, angle = .16;
+        for (const it of a.items) { if (it.by) continue; const n = it.g.position.clone().sub(o).angleTo(d); if (n < angle) { angle = n; best = it; } }
+        if (!best) return;
+        target = best;
+        if (!h.grip) return;
+        h.pulling = best; best.by = h; best.loose = false; best.v.set(0,0,0); this.grunt(); this.beep(330);
+        if (best.name === 'folder') { this.say('Just papers.', 'hint'); this.scatterPapers(best.g.position); }
+        else if (best.name === 'wrench') this.say("A wrench won't cut rope.", 'hint');
+        else if (best.name === 'knife') this.say('A pocket knife.', 'hint');
+        else this.say("That won't help.", 'hint');
+      }
+      const it = h.pulling, to = wrists[i].clone().addScaledVector(d, .2);
+      a.power = true; this.strain(h, .45, dt);
+      const way = to.clone().sub(it.g.position), dist = way.length();
+      it.g.position.addScaledVector(way.normalize(), Math.min(dist, dt*(.5 + Math.min(1.6, dist))));
+      it.g.rotation.x += dt*1.3; it.g.rotation.z += dt*.9;
+      if (it.name === 'knife' && dist < .14) {
+        h.pulling = null; it.by = null; a.knife = it; a.holder = i; a.phase = 'armed'; a.t = 0;
+        this.noise(.05, 4000, 1); this.beep(900, .06); this.grunt();
+        this.say('Saw through the rope\non your other wrist.', 'hint');
+      }
+    });
+    a.papers && a.papers.forEach(p => { if (!p.v) return; p.v.y -= 2.4*dt; p.m.position.addScaledVector(p.v, dt); p.m.rotation.x += dt*p.spin; p.m.rotation.z += dt*p.spin*.6; if (p.m.position.y < .014) { p.m.position.y = .014; p.m.rotation.set(-Math.PI/2, 0, p.spin*3); p.v = null; } });
+    a.ring.visible = !!target;
+    if (target) { a.ring.position.copy(target.g.position); a.ring.lookAt(head); }
+    if (a.knife) this.holdKnife(head, dt, wrists, now);
+    if (a.phase === 'free') {
+      const to = this.ventAt.clone().sub(head);
+      if (!a.seen && look.angleTo(to) < .4) { a.seen = true; this.synth(55, 0, 3, .2); this.say('The vent.\nReach up, hold grip and open it.', 'hint'); }
+      const hand = this.hands.find(h => h.grip && h.g.getWorldPosition(V()).distanceTo(this.ventAt) < .48);
+      if (hand) { a.phase = 'open'; a.t = 0; this.say(''); this.grunt(); this.noise(.7, 900, .9); this.noise(.25, 2800, .7); this.synth(98, .05, .9, .18); this.strain(hand, 1, 1); }
+    } else if (a.phase === 'open') {
+      // the cover swings out on its hinges, and bangs at the end
+      const k = Math.min(1, a.t/1.1);
+      this.grille.rotation.y = -1.9*(1 - (1-k)**3) + Math.sin(Math.max(0, a.t - 1.1)*14)*.08*Math.max(0, 1 - (a.t - 1.1)*1.8);
+      if (k === 1 && !a.bang) { a.bang = true; this.noise(.35, 500, .9); this.synth(41, 0, 3, .2); }
+      if (a.t > 2.5 && !this.blackout) this.blackout = true;
+      if (a.t > 6 && !a.done) { a.done = true; try { localStorage.setItem('patient7-ch6', '1'); } catch (e) {} this.openMenu('continue6'); }
+    }
+  },
+
+  scatterPapers(at) {
+    const a = this.vent;
+    if (a.papers) return;
+    this.noise(.6, 2500, .5);
+    a.papers = Array.from({length:9}, (_,i) => {
+      const m = mesh(box(.16,.002,.22), i%3 ? '#e4e0d2' : '#cfc9b4', this.world, at.x, at.y + .03 + i*.004, at.z); a.extra.push(m);
+      return {m, spin:(Math.random()-.5)*5, v:V((Math.random()-.5)*1.4, .4 + Math.random()*.8, Math.random()*.9)};
+    });
+  },
+
+  // the knife stays in her hand; touch the blade to a rope and saw, or hold the trigger
+  holdKnife(head, dt, wrists, now) {
+    const a = this.vent, h = this.hands[a.holder], g = a.knife.g, blade = g.userData.blade;
+    g.position.copy(h.g.localToWorld(V(0,-.014,-.055))); h.g.getWorldQuaternion(g.quaternion); g.rotateX(.18);
+    blade.rotation.y += (0 - blade.rotation.y)*Math.min(1, dt*14);
+    const tip = g.localToWorld(V(0,0,-.11)), mid = g.localToWorld(V(0,0,-.07));
+    const moving = a.lastTip ? Math.min(1, tip.distanceTo(a.lastTip)/Math.max(dt,.001)/.2) : 0; a.lastTip = tip.clone();
+    const touching = (spot, r) => tip.distanceTo(spot) < r || mid.distanceTo(spot) < r;
+    const saw = (spot) => {
+      const work = h.trig ? .6 : moving*.55;
+      if ((a.scrape = (a.scrape || 0) - dt) <= 0 && work > .05) { a.scrape = .17; this.noise(.08, 2200, .5); this.strain(h, .8, 1); }
+      return work*dt;
+    };
+    if (a.phase === 'armed') {
+      const other = wrists[1 - a.holder];
+      if (touching(other, .11)) a.cut += saw(other);
+      a.wrist.forEach(w => w.children.forEach((m,i) => m.scale.setScalar(1 + Math.max(0, a.cut - .3)*(i%2 ? .5 : .2))));
+      if (a.cut >= 1) { a.phase = 'legs'; a.t = 0; this.snap(other, 8); this.grunt(); this.say('Now your legs.\nCut the ropes at your ankles.', 'hint'); }
+    } else if (a.phase === 'legs') {
+      let ring = null;
+      for (const leg of a.legs) {
+        if (leg.done) continue;
+        // close enough to touch, or aimed at it with the trigger held, so nobody has to bend to the floor
+        const spot = leg.g.position, {o,d} = this.ray(h), aimed = h.trig && h.el.getAttribute('raycaster') && spot.clone().sub(o).angleTo(d) < .2;
+        ring = ring || spot;
+        if (touching(spot, .16) || aimed) { leg.cut += saw(spot); ring = spot; leg.g.position.x = 200 + Math.sign(spot.x - 200)*.186 + (Math.random()-.5)*.008; }
+        if (leg.cut >= 1) { leg.done = true; leg.g.visible = false; leg.tie.visible = false; this.snap(spot, 7); this.grunt(); }
+      }
+      a.ring.visible = !!ring; if (ring) { a.ring.position.copy(ring); a.ring.lookAt(head); }
+      if (a.legs.every(l => l.done)) {
+        a.phase = 'stand'; a.t = 0; a.ring.visible = false; this.dark = 1; this.seated = false;
+        this.stand(200, -.55, 0); this.needLevel = .2;
+        g.visible = false; this.ventLegs();
+        this.later(.8, () => { a.phase = 'free'; this.say('Look around for the objective.\nFind a way to get out.', 'hint'); });
+      }
+    }
+  },
+
+  // she is up: the seated legs go away, and the walking ones take over
+  ventLegs() {
+    this.ventRoom.children.forEach(o => { if (o.isMesh && o.material && ['9fb8b5','b07c62','d8d6cc'].includes(o.material.color && o.material.color.getHexString())) o.visible = false; });
+  },
+
+  endVent() {
+    const a = this.vent;
+    this.seated = false;
+    if (!a) return;
+    a.items.forEach(it => this.world.remove(it.g));
+    [...a.wrist, a.ring, ...a.legs.map(l => l.g), ...a.legs.map(l => l.tie), ...a.extra].forEach(o => this.world.remove(o));
+    this.hands.forEach(h => h.pulling = null);
+    this.ventRoom.visible = false; this.ventRoom.children.forEach(o => o.visible = true);
+    this.manGroup.visible = true; this.vent = null;
+  },
+
   runStory(head, dt) {
     for (const q of [...this.queue]) if ((q.t -= dt) <= 0) { this.queue.splice(this.queue.indexOf(q),1); q.fn(); }
     this.lucaFace && (this.lucaFace.morphTargetInfluences[0] = this.chapter === 2 && this.speaker === 'luca' && this.talk ? Math.abs(Math.sin(performance.now()/80)) : 0);
     if (this.chapter !== 2) return;
+    if (this.vent) return this.ventStory(head, dt);
     const s = this.seen, now = performance.now();
     this.lamps.forEach((p,i) => { if (p.userData.power) p.intensity = p.userData.power * (Math.random() < (i === 2 ? .06 : .012) ? .15 : 1); });
     if (!this.act && (!this.fight || ['talk','raise','wait','recover','lost'].includes(this.fight.phase))) this.orbit.forEach(m => { const u = m.userData, a = u.a + now*.0005*(1+(u.r%1));
@@ -2483,7 +2821,7 @@ AFRAME.registerComponent('game', {
       return;
     }
     const free = this.step !== 0 && !this.inBed;
-    const walkable = free && !this.fight && (!this.act || this.act.phase === 'run');
+    const walkable = free && !this.fight && (!this.act || this.act.phase === 'run') && (!this.vent || this.vent.phase === 'free');
     const mx = walkable && Math.abs(this.move.x) > .15 ? this.move.x : 0, my = walkable && Math.abs(this.move.y) > .15 ? this.move.y : 0;
     this.stroll(head, look, mx, my, dt);
     if (Math.abs(this.turn) > .2) {
@@ -2505,8 +2843,8 @@ AFRAME.registerComponent('game', {
       const line = h.el.getObject3D('line'); if (line) line.visible = false;
       const rc = h.el.getAttribute('raycaster');
       if (rc) h.g.quaternion.setFromUnitVectors(V(0,0,-1), V().copy(rc.direction).normalize());
-      h.power = !!h.held || h.crushing > 0 || h.onDoor || (this.act && this.act.power && (h.grip || h.trig)) || (this.fight && ((this.fight.phase === 'tug' && h.grip) || h.onShelf)); h.crushing = Math.max(0, (h.crushing || 0) - dt);
-      h.curl += ((h.power ? .22 : h.grip ? 1.2 : .15) - h.curl) * Math.min(1, dt*15);
+      h.power = !!h.held || h.crushing > 0 || h.onDoor || (this.act && this.act.power && (h.grip || h.trig)) || (this.vent && this.vent.power && !!h.pulling) || (this.fight && ((this.fight.phase === 'tug' && h.grip) || h.onShelf)); h.crushing = Math.max(0, (h.crushing || 0) - dt);
+      h.curl += ((this.vent && this.vent.knife && this.hands[this.vent.holder] === h && this.vent.phase !== 'free' && this.vent.phase !== 'open' ? 1.25 : h.power ? .22 : h.grip ? 1.2 : .15) - h.curl) * Math.min(1, dt*15);
       (h.joints.chains || []).forEach((chain,i) => {
         h.open = (h.open || 0) + ((h.power ? 1 : 0) - (h.open || 0)) * Math.min(1, dt*.6);
         const shiver = h.power ? (Math.random()-.5)*.09 + Math.sin(time/35 + i*1.7)*.035 : 0;
