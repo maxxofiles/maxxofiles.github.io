@@ -2894,6 +2894,8 @@ AFRAME.registerComponent('game', {
   },
 
   resetToys() {
+    (this.scraps || []).forEach(m => m.parent && m.parent.remove(m)); this.scraps = [];
+    (this.toys || []).forEach(t => { t.crushed = false; t.squeezed = 0; t.g.visible = true; t.g.scale.set(1,1,1); });
     (this.toys || []).forEach(t => { t.g.position.copy(t.home); t.g.rotation.copy(t.rest); t.v.set(0,0,0); t.spin.set(0,0,0); t.by = null; t.loose = false;
       if (t.kind === 'leaves') { t.g.userData.leaves.list.forEach(u => { u.p.copy(u.home); u.q.copy(u.flat); }); this.placeLeaves(t.g); } });
     this.hands.forEach(h => h.toy = null);
@@ -2935,6 +2937,66 @@ AFRAME.registerComponent('game', {
     if (due('peck', 7, 11, 12)) { const p = pan(); for (let i=0;i<11;i++) this.chirp(1100, 500, i*.055, .025, .045*soft*(1 - i/16), p, 'triangle'); }
   },
 
+  // the bigger it is, the longer it takes to give way
+  crushToy(h, t, dt) {
+    if (!t.squeezed) { this.grunt(); t.creak = 0; }
+    this.strain(h, 1, dt); h.crushing = .15; this.focus = .15;
+    const seconds = t.kind === 'leaves' ? 1 : t.kind === 'axe' ? 4.5 : t.kind === 'rock' ? 2 + t.half*30 : T.MathUtils.clamp(t.half*45, 1.5, 7);
+    t.squeezed = (t.squeezed || 0) + dt/seconds;
+    const k = Math.min(1, t.squeezed), shake = () => (Math.random()-.5)*.14*k;
+    t.g.scale.set(1 + shake(), 1 - k*.3 + shake(), 1 + shake());
+    if ((t.creak -= dt) <= 0) { t.creak = .5 - k*.3; this.noise(.09, t.kind === 'rock' ? 700 : 1600, .2 + k*.4); }
+    if (k < 1) return;
+    // it bursts: splinters, stone chips or crumbled leaf
+    t.crushed = true; t.loose = false; t.g.visible = false; this.grunt(); this.noise(.45, t.kind === 'rock' ? 600 : 1500, 1);
+    const wood = t.kind === 'wood' || t.kind === 'axe';
+    const geo = wood ? box(.035,.02,.17) : t.kind === 'rock' ? new T.IcosahedronGeometry(.04,0) : new T.CircleGeometry(.022,5);
+    const skin = new T.MeshStandardMaterial({color:wood ? '#8a6440' : t.kind === 'rock' ? '#85827a' : '#a8702c', roughness:.95, side:T.DoubleSide});
+    if (wood) this.snap(t);
+    const n = t.kind === 'leaves' ? 40 : wood ? 9 : Math.round(12 + t.half*120);
+    for (let i=0;i<n;i++) {
+      const m = new T.Mesh(geo, skin); m.position.copy(t.g.position); m.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
+      m.userData.v = V(Math.random()-.5, Math.random()*.8, Math.random()-.5).multiplyScalar(3.2);
+      this.outRoom.add(m); this.scraps.push(m);
+    }
+  },
+
+  // wood and the axe handle break in two, with ragged pale ends
+  snap(t) {
+    const H = Math.PI/2, pale = new T.MeshStandardMaterial({color:'#d2a86e', roughness:.9});
+    const hide = t.g.children.map(m => m.material), skin = hide.find(m => m.map && !m.metalness) || hide[0];
+    const box3 = new T.Box3();
+    t.g.children.forEach(m => { m.geometry.computeBoundingBox(); m.updateMatrix(); box3.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix)); });
+    const size = box3.getSize(V()), axe = t.kind === 'axe';
+    const len = axe ? .86 : size.x, r = axe ? .025 : t.half;
+    t.g.updateMatrixWorld(true);
+    for (const s of [-1,1]) {
+      const piece = new T.Group(), shaft = new T.Group(); piece.add(shaft);
+      const stem = new T.Mesh(tube(r, r, len/2), skin); shaft.add(stem);
+      // splinters stick out of the broken end
+      for (let i=0;i<7;i++) { const c = new T.Mesh(new T.ConeGeometry(r*.34, r*(1.2 + Math.random()*1.8), 4), pale), a = i*.9;
+        c.position.set(Math.cos(a)*r*.55*(i ? 1 : 0), -s*(len/4 + r*.5), Math.sin(a)*r*.55*(i ? 1 : 0)); if (s > 0) c.rotation.x = Math.PI; shaft.add(c); }
+      if (!axe) shaft.rotation.z = -H;
+      // the upper half of the axe keeps its iron head
+      if (axe && s > 0) t.g.children.filter(m => m.material.metalness > .5).forEach(m => { const head = m.clone(); head.position.y -= len/4; shaft.add(head); });
+      const along = axe ? V(0,1,0) : V(1,0,0);
+      piece.position.copy(t.g.position).addScaledVector(along.applyQuaternion(t.g.quaternion), s*len/4);
+      piece.quaternion.copy(t.g.quaternion);
+      piece.userData = {v:V((Math.random()-.5)*.6, 1.4, (Math.random()-.5)*.6).addScaledVector(along, s*1.3), lift:r,
+        lie:axe ? new T.Euler(H, 0, (Math.random()-.5)*2) : new T.Euler(0, t.g.rotation.y + s*(.2 + Math.random()*.4), 0)};
+      this.outRoom.add(piece); this.scraps.push(piece);
+    }
+  },
+
+  dropBits(dt) {
+    for (const m of this.scraps) {
+      const v = m.userData.v; if (!v) continue;
+      v.y -= 9.8*dt; m.position.addScaledVector(v, dt); m.rotation.x += dt*6; m.rotation.z += dt*4;
+      const floor = this.floorAt(m.position.x, m.position.z) + (m.userData.lift || .02);
+      if (m.position.y < floor) { m.position.y = floor; if (m.userData.lie) m.rotation.copy(m.userData.lie); else m.rotation.set(-Math.PI/2, 0, m.rotation.z); m.userData.v = null; }
+    }
+  },
+
   // grip to lift whatever she points at, move it about, let go to throw
   playToys(head, dt, now) {
     const a = this.out, off = V(300,0,0);
@@ -2942,33 +3004,45 @@ AFRAME.registerComponent('game', {
     for (const h of this.hands) {
       const has = h.el.getAttribute('raycaster'), pressed = h.grip && !h.was; h.was = h.grip;
       let t = h.toy;
+      const weigh = c => c.kind === 'leaves' ? 0 : c.kind === 'axe' ? .6 : c.kind === 'rock' ? T.MathUtils.clamp(c.half*9, .5, 1) : T.MathUtils.clamp((c.half - .03)*8, .1, 1);
       if (t && !h.grip) {                                   // let go
         h.toy = null; t.by = null; t.loose = true;
-        t.v.multiplyScalar(1.6).clampLength(0, 12); t.spin.set(t.v.z, (Math.random()-.5)*3, -t.v.x).multiplyScalar(.8);
+        t.v.multiplyScalar(1.7 - weigh(t)*.6).clampLength(0, 13 - weigh(t)*7); t.spin.set(t.v.z, (Math.random()-.5)*3, -t.v.x).multiplyScalar(.8);
         if (t.v.length() > 3) { this.grunt(); this.noise(.25, 900, .4); }
         continue;
       }
       if (!has || (h.busy && !t)) continue;
       const {o,d} = this.ray(h);
+      if (!t && h.trig && !h.grip) {
+        let best = null, angle = .13;
+        for (const c of this.toys) { if (c.by || c.crushed) continue; const to = c.g.position.clone().add(off).sub(o), n = to.angleTo(d); if (to.length() < 10 && n < angle) { angle = n; best = c; } }
+        if (best) { target = best; this.crushToy(h, best, dt); a.power = true; }
+        continue;
+      }
       if (!t) {
         let best = null, angle = .13;
-        for (const c of this.toys) { if (c.by) continue; const to = c.g.position.clone().add(off).sub(o), n = to.angleTo(d); if (to.length() < 10 && n < angle) { angle = n; best = c; } }
+        for (const c of this.toys) { if (c.by || c.crushed) continue; const to = c.g.position.clone().add(off).sub(o), n = to.angleTo(d); if (to.length() < 10 && n < angle) { angle = n; best = c; } }
         if (!best) continue;
         target = best;
         if (!pressed) continue;
         t = h.toy = best; t.by = h; t.loose = false; t.v.set(0,0,0);
         h.dist = T.MathUtils.clamp(t.g.position.clone().add(off).distanceTo(o), 1, 9); h.reach = this.reachOf(h);
-        this.beep(200, .2); this.grunt();
+        h.heldFor = 0; this.beep(200 - weigh(t)*110, .2); this.grunt();
         if (t.kind === 'leaves') this.noise(.8, 4000, .35);
       }
       const goal = o.clone().addScaledVector(d, T.MathUtils.clamp(h.dist + (this.reachOf(h) - h.reach)*4, .8, 10)).sub(off);
       goal.y = Math.max(this.floorAt(goal.x, goal.z) + t.half + .05, Math.min(goal.y, 5));
-      const next = t.g.position.clone().lerp(goal, 1 - Math.exp(-7*dt));
+      // heavy things take a moment to come off the ground, then lag behind her hand and sag
+      const w = weigh(t); h.heldFor += dt;
+      const effort = Math.min(1, 1 - w*.85 + h.heldFor*(1.1 - w*.6));
+      goal.y = Math.max(this.floorAt(goal.x, goal.z) + t.half, goal.y - w*.35);
+      const next = t.g.position.clone().lerp(goal, 1 - Math.exp(-(11 - w*8.5)*effort*dt));
       t.v.lerp(next.clone().sub(t.g.position).divideScalar(Math.max(dt, .001)), .3);
       t.g.position.copy(next);
       t.g.rotation.y += dt*(h.trig ? 6 : .5); if (h.trig) t.g.rotation.x += dt*4;
-      a.power = true; this.strain(h, .35, dt);
+      a.power = true; this.strain(h, .2 + w*.8, dt);
     }
+    this.dropBits(dt);
     for (const t of this.toys) {
       const p = t.g.position;
       if (t.kind === 'leaves' && t.by) { t.g.userData.leaves.list.forEach(u => { const ang = u.a + now/1000*u.speed, r = u.r + .1;
